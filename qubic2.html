@@ -1,0 +1,139 @@
+# --- Single Cell Executable for Google Colab ---
+
+# 1. Install necessary libraries
+!pip install -q flask pyngrok
+
+# 2. Configure Ngrok with your authtoken
+#    Replace "YOUR_NGROK_AUTH_TOKEN" with your actual token
+import os
+from pyngrok import ngrok, conf
+NGROK_AUTH_TOKEN = "36WJ0oIXfeYiGF58MVTT18bJiud_2X1ESvdNYC5HyBaBa5nMx"
+conf.get_default().auth_token = NGROK_AUTH_TOKEN
+
+# 3. Create the Flask web application (Backend Logic and UI)
+from flask import Flask, render_template_string, request, redirect, url_for, flash
+import threading
+import time
+
+app = Flask(__name__)
+app.config['SECRET_KEY'] = 'super secret key' # Required for flashing messages
+
+# Simulated data store for the marketplace
+store = {
+    "models": {
+        "AI_Model_A_FaceRec": {"price": 10, "seller": "Alice", "hash": "QmF_Hash_ABC", "sold_to": None},
+        "AI_Model_B_NLP":    {"price": 25, "seller": "Bob",   "hash": "QmF_Hash_XYZ", "sold_to": None}
+    },
+    "buyers": {"Charlie": 50, "David": 5},
+    "transactions": []
+}
+
+def add_transaction(buyer, seller, model, amount):
+    tx = {'buyer': buyer, 'seller': seller, 'model': model, 'amount': amount, 'timestamp': time.time()}
+    store["transactions"].append(tx)
+
+# Basic HTML Template
+HTML_TEMPLATE = """
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Decentralized AI Marketplace</title>
+    <style>
+        body { font-family: sans-serif; margin: 40px; background-color: #f4f4f9; }
+        .container { max-width: 800px; margin: auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+        h1, h2 { color: #333; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 20px;}
+        th, td { padding: 10px; border: 1px solid #ddd; text-align: left; }
+        .success { color: green; }
+        .error { color: red; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Simulated AI Model Marketplace</h1>
+        <p>This runs live from a Google Colab notebook!</p>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+            {% for category, message in messages %}
+              <div class="messages {{ category }}"><strong>Status:</strong> {{ message }}</div>
+            {% endfor %}
+          {% endif %}
+        {% endwith %}
+
+        <h2>Available Models</h2>
+        <table>
+            <tr><th>Model Name</th><th>Seller</th><th>Price (Tokens)</th><th>Action</th></tr>
+            {% for name, details in models.items() %}
+                <tr>
+                    <td>{{ name }}</td>
+                    <td>{{ details.seller }}</td>
+                    <td>{{ details.price }}</td>
+                    <td>
+                        {% if details.sold_to %}
+                            *Sold to {{ details.sold_to }}*
+                        {% else %}
+                        <form method="POST" action="/buy">
+                            <input type="hidden" name="model_name" value="{{ name }}">
+                            <select name="buyer_name">
+                                {% for buyer in buyers.keys() %}
+                                    <option value="{{ buyer }}">{{ buyer }}</option>
+                                {% endfor %}
+                            </select>
+                            <input type="submit" value="Buy Model">
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+        </table>
+
+        <h2>Buyer Wallets</h2>
+        {% for buyer, balance in buyers.items() %}
+            <p><strong>{{ buyer }}:</strong> {{ balance }} tokens</p>
+        {% endfor %}
+
+        <h2>Simulated Transactions (Ledger)</h2>
+        <p>Total Transactions: {{ transactions|length }}</p>
+    </div>
+</body>
+</html>
+"""
+
+@app.route("/")
+def home():
+    return render_template_string(HTML_TEMPLATE,
+                                  models=store["models"],
+                                  buyers=store["buyers"],
+                                  transactions=store["transactions"])
+
+@app.route("/buy", methods=["POST"])
+def buy():
+    model_name = request.form.get("model_name")
+    buyer_name = request.form.get("buyer_name")
+
+    model_info = store["models"].get(model_name)
+    if not model_info or model_info["sold_to"]:
+        flash("Model not available or already sold.", "error")
+        return redirect(url_for("home"))
+
+    price = model_info["price"]
+    if store["buyers"][buyer_name] >= price:
+        # Complete the simulated transaction
+        store["buyers"][buyer_name] -= price
+        store["models"][model_name]["sold_to"] = buyer_name
+        add_transaction(buyer_name, model_info["seller"], model_name, price)
+        flash(f"Success! {buyer_name} bought {model_name} for {price} tokens. Data Hash: {model_info['hash']}", "success")
+    else:
+        flash(f"Error: {buyer_name} does not have enough tokens.", "error")
+
+    return redirect(url_for("home"))
+
+# 4. Expose the Flask app publicly using ngrok and run the app
+if __name__ == "__main__":
+    port = 5000
+    public_url = ngrok.connect(port)
+    print(f" * Public URL: {public_url}")
+    print(f" * Important: This tunnel will close when the Colab cell stops running.")
+
+    threading.Thread(target=app.run, kwargs={'host': '0.0.0.0', 'port': port, 'debug': False, 'use_reloader': False}).start()
